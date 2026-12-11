@@ -1,12 +1,15 @@
+# Exact versions (==) so every machine and the Docker image get an identical environment.
+# The saved model was trained with scikit-learn 1.9.1, so it must load with the same version.
+
 # --- ML ---
-scikit-learn>=1.5
-pandas>=2.2
-numpy>=1.26
-shap>=0.46
-joblib>=1.4
-matplotlib>=3.8
+scikit-learn==1.9.1
+pandas==3.1.2
+numpy==2.4.6
+shap==0.51.0
+joblib==1.6.0
+matplotlib==3.11.2
 
 # --- API ---
-fastapi>=0.115
-uvicorn[standard]>=0.30
-pydantic>=2.7
+fastapi==0.167.0
+uvicorn[standard]==0.56.0
+pydantic==2.14.4

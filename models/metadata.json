@@ -62,6 +62,6 @@
       "tp": 41
     }
   },
-  "sklearn_version": "1.7.2",
-  "trained_at": "2026-12-11T22:05:56+00:00"
+  "sklearn_version": "1.9.1",
+  "trained_at": "2026-12-11T22:09:02+00:00"
 }
