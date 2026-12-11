@@ -18,3 +18,7 @@ requirements-dev.txt
 Dockerfile
 .dockerignore
 *.md
+# Frontend build artefacts (Docker builds its own, for Linux)
+frontend/node_modules
+frontend/dist
+app/static

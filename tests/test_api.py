@@ -65,3 +65,11 @@ def test_top_k_out_of_range_is_rejected(client, malignant_patient, top_k):
 
 def test_empty_body_is_rejected(client):
     assert client.post("/predict", json={}).status_code == 422
+
+
+def test_examples_are_valid_and_predicted_correctly(client):
+    examples = client.get("/examples").json()
+    assert set(examples) == {"malignant", "benign"}
+    for label, patient in examples.items():
+        assert len(patient) == 30
+        assert client.post("/predict", json=patient).json()["prediction"] == label

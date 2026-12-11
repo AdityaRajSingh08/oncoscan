@@ -5,8 +5,10 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.167-009688)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-1.9-F7931E)
 
-**Explainable breast cancer prediction API.** Send the 30 cell-nucleus measurements from a breast-mass biopsy;
+**Explainable breast cancer prediction: API + web app.** Send the 30 cell-nucleus measurements from a breast-mass biopsy;
 get back *malignant* or *benign*, the probability, and a **SHAP explanation** of which measurements drove the decision.
+
+![OncoScan web app](reports/figures/10_web_app.png)
 
 > ⚠️ Educational project. Not a medical device and not for diagnosis.
 
@@ -35,6 +37,17 @@ Test ROC-AUC: **0.996**
   <img src="reports/figures/08_shap_summary.png" width="45%">
 </p>
 
+## Web app
+
+React + TypeScript + Tailwind single-page app (`frontend/`), built into the same Docker image and served by FastAPI at `/`.
+
+- Measurements grouped into **Average / Spread / Largest three** tabs, with plain-language hints
+- **One-click real sample patients** (malignant / benign) from the `/examples` endpoint
+- **Risk scale** showing the probability against the tuned 20.7% threshold
+- **Diverging SHAP chart**: which measurements pushed towards malignant vs benign
+- Validation in the browser for instant feedback, *and* on the server (Pydantic), with API errors mapped back onto the exact fields
+- Responsive down to phone width, keyboard accessible, respects reduced motion
+
 ## API
 
 | Method | Endpoint | Description |
@@ -42,8 +55,9 @@ Test ROC-AUC: **0.996**
 | GET | `/health` | Liveness check (used by the Docker HEALTHCHECK) |
 | GET | `/model-info` | Model, threshold, held-out test metrics |
 | POST | `/predict?top_k=5` | Prediction + probability + top-k SHAP contributions |
+| GET | `/examples` | One real malignant and one real benign patient (used by the web app) |
 
-Interactive docs at `http://127.0.0.1:8000/docs`.
+Interactive docs at `http://127.0.0.1:8000/docs`; the web app at `http://127.0.0.1:8000/`.
 
 **Example response** (abridged):
 ```json
@@ -67,10 +81,16 @@ and a domain rule `worst_X ≥ mean_X`. Invalid requests get HTTP 422 and never 
 
 ## Run it
 
-**With Docker**
+**With Docker (recommended: UI + API in one container)**
 ```bash
-docker build -t oncoscan:1.0 .
-docker run -d -p 8000:8000 --name oncoscan oncoscan:1.0
+docker build -t oncoscan:1.1 .
+docker run -d -p 8000:8000 --name oncoscan oncoscan:1.1
+# open http://127.0.0.1:8000
+```
+
+**Frontend development** (hot reload on :5173, API calls proxied to :8000)
+```bash
+cd frontend && npm install && npm run dev
 ```
 
 **Locally**
@@ -89,7 +109,7 @@ python -m ml.train       # threshold tuning, held-out evaluation, saves models/
 python -m ml.explain     # SHAP background + figures
 ```
 
-**Tests:** `pytest` runs 25 tests: data, model-quality floors (ROC-AUC ≥ 0.98, recall ≥ 0.95), SHAP additivity,
+**Tests:** `pytest` runs 26 tests: data, model-quality floors (ROC-AUC ≥ 0.98, recall ≥ 0.95), SHAP additivity,
 and API integration including every validation rule. CI runs them plus a Docker build and smoke test on every push.
 
 ## Design decisions
@@ -100,13 +120,15 @@ and API integration including every validation rule. CI runs them plus a Docker 
 - **SHAP `LinearExplainer`**: exact, microsecond explanations per request; additivity verified (error < 1e-14).
 - **Model loaded once** at startup (FastAPI lifespan); feature order enforced from saved metadata.
 - **Pinned dependencies** so the saved model always loads with the scikit-learn version it was trained with.
-- **Docker:** slim base, dependency layer cached before code, non-root user, health check.
+- **Docker:** multi-stage build (Node builds the UI, then is discarded), slim Python base, dependency layer cached before code, non-root user, health check.
+- **One origin:** FastAPI serves the built UI, and the Vite dev server proxies API calls, so no CORS configuration is needed.
 
 ## Project structure
 
 ```
 ml/         data loading, EDA, model comparison, training, SHAP explainer
 app/        FastAPI app, Pydantic schemas, model service
+frontend/   React + TypeScript + Tailwind web app (Vite)
 models/     trained pipeline, metadata (threshold, feature order, metrics), SHAP background
 tests/      pytest suite
 reports/    CV results and figures

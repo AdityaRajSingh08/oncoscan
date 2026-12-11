@@ -1,0 +1,17 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+
+// In development the UI runs on :5173 and the API on :8000.
+// The proxy forwards API calls to FastAPI, so the browser only ever talks to one origin (no CORS needed).
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  server: {
+    proxy: {
+      "/predict": "http://127.0.0.1:8000",
+      "/examples": "http://127.0.0.1:8000",
+      "/model-info": "http://127.0.0.1:8000",
+      "/health": "http://127.0.0.1:8000",
+    },
+  },
+});

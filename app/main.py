@@ -6,10 +6,13 @@ Then open:     http://127.0.0.1:8000/docs
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.staticfiles import StaticFiles
 
 from app.model_service import ModelService
+from ml.data import load_data
 from app.schemas import HealthResponse, ModelInfo, PatientFeatures, PredictionResponse
 
 
@@ -54,6 +57,14 @@ def model_info(request: Request) -> ModelInfo:
     )
 
 
+@app.get("/examples", tags=["model"])
+def examples() -> dict[str, dict[str, float]]:
+    """Two real patients from the dataset (one malignant, one benign) for demos and the web UI."""
+    X, y = load_data()
+    pick = {"malignant": X[y == 1].index[5], "benign": X[y == 0].index[5]}
+    return {label: {k: round(float(v), 6) for k, v in X.loc[idx].items()} for label, idx in pick.items()}
+
+
 @app.post("/predict", response_model=PredictionResponse, tags=["model"])
 def predict(
     patient: PatientFeatures,
@@ -63,3 +74,11 @@ def predict(
     """Predict malignant/benign for one patient, with a SHAP explanation."""
     result = get_service(request).predict(patient.model_dump(), top_k=top_k)
     return PredictionResponse(**result)
+
+
+# ---- Web UI ----
+# The React app (frontend/) is built into app/static by the Docker build.
+# Mounted LAST so the API routes above (and /docs) take priority; everything else serves the UI.
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+if STATIC_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="ui")

@@ -1,4 +1,14 @@
-# ---------- OncoScan API image ----------
+# ---------- Stage 1: build the React web UI ----------
+# Node is only needed to BUILD the UI into static HTML/CSS/JS. This whole stage is thrown away
+# afterwards; only its output (dist/) is copied into the final image. That's a multi-stage build.
+FROM node:22-slim AS frontend
+WORKDIR /fe
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# ---------- Stage 2: the OncoScan API image ----------
 # 1. Base image: official Python 3.11, "slim" variant (Debian without extras, roughly 5x smaller than the full one).
 #    3.11 matches the Python the model was trained with.
 FROM python:3.11-slim
@@ -28,6 +38,8 @@ RUN pip install -r requirements.txt
 COPY ml/ ml/
 COPY app/ app/
 COPY models/ models/
+# The built web UI from stage 1, served by FastAPI at /
+COPY --from=frontend /fe/dist app/static
 
 # 6. Security: don't run as root. If the app were ever compromised, the attacker gets a powerless user.
 RUN useradd --create-home --uid 1000 appuser
