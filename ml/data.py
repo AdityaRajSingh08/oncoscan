@@ -30,3 +30,16 @@ def load_data() -> tuple[pd.DataFrame, pd.Series]:
 
 
 FEATURE_NAMES: list[str] = list(load_data()[0].columns)
+
+
+def train_test_data(test_size: float = 0.2):
+    """Split once into train (80%) and a held-out test set (20%).
+
+    - stratify=y keeps the benign/malignant ratio identical in both parts.
+    - The test set is NOT touched during model comparison or threshold tuning;
+      it is used once, at the very end, to get an honest final score.
+    """
+    from sklearn.model_selection import train_test_split
+
+    X, y = load_data()
+    return train_test_split(X, y, test_size=test_size, stratify=y, random_state=RANDOM_STATE)
