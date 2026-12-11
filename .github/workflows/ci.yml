@@ -1,0 +1,45 @@
+# Runs automatically on every push and pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip            # reuse downloaded packages between runs
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest==9.2.0 httpx==0.29.0
+
+      - name: Run test suite
+        run: pytest
+
+  docker:
+    name: Docker build & smoke test
+    runs-on: ubuntu-latest
+    needs: test                 # only build the image if the tests passed
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t oncoscan:ci .
+
+      - name: Run container and wait until healthy
+        run: |
+          docker run -d -p 8000:8000 --name oncoscan oncoscan:ci
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:8000/health; then echo; echo "API is up"; exit 0; fi
+            sleep 2
+          done
+          docker logs oncoscan
+          exit 1
