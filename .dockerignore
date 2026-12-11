@@ -1,0 +1,20 @@
+# Files NOT sent to Docker when building (smaller, faster, no secrets)
+.git
+.gitignore
+.gitattributes
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.ipynb_checkpoints
+.env
+notebooks
+reports
+docs
+tests
+pytest.ini
+requirements-dev.txt
+Dockerfile
+.dockerignore
+*.md
