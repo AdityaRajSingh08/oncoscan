@@ -41,12 +41,25 @@ Test ROC-AUC: **0.996**
 
 React + TypeScript + Tailwind single-page app (`frontend/`), built into the same Docker image and served by FastAPI at `/`.
 
-- Measurements grouped into **Average / Spread / Largest three** tabs, with plain-language hints
-- **One-click real sample patients** (malignant / benign) from the `/examples` endpoint
+- **What-if mode**: after a prediction, change any measurement and the prediction, risk scale and SHAP chart update automatically (debounced; out-of-date responses are ignored). Can be switched off.
+- **Three ways to enter data**: one-click real sample patients (from `/examples`), **paste all 30 values** at once (a spreadsheet row or JSON), or type them into the **Average / Spread / Largest three** tabs
+- **Typical ranges** from the dataset as placeholders, and a **soft warning** when a value is outside anything the model saw in training
 - **Risk scale** showing the probability against the tuned 20.7% threshold
-- **Diverging SHAP chart**: which measurements pushed towards malignant vs benign
+- **Diverging SHAP chart** with each measurement's signed contribution
+- **Model card**: recall, precision and ROC-AUC on held-out patients, plus the test-set results in plain words (caught, missed, false alarms)
+- **Download report**: measurements and prediction as JSON
 - Validation in the browser for instant feedback, *and* on the server (Pydantic), with API errors mapped back onto the exact fields
-- Responsive down to phone width, keyboard accessible, respects reduced motion
+- Responsive down to phone width (the result scrolls into view after predicting), keyboard accessible, respects reduced motion
+- **17 Vitest tests** covering parsing, validation, the what-if flow and server-error mapping
+
+```bash
+cd frontend
+npm install
+npm run dev     # http://localhost:5173, proxies API calls to :8000
+npm test
+```
+
+The typical ranges in `frontend/src/ranges.ts` are generated from the dataset with `python scripts/export_feature_ranges.py`.
 
 ## API
 

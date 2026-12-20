@@ -1,9 +1,10 @@
 @import "tailwindcss";
+@import "@fontsource-variable/schibsted-grotesk";
 
 /* Palette taken from H&E staining, the dyes used on biopsy slides:
    hematoxylin (violet-blue, stains nuclei) and eosin (pink). */
 @theme {
-  --font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
   --color-slide: #f5f6fa;      /* glass slide: page background */
   --color-ink: #1c1a2b;        /* text */
   --color-muted: #5d5a72;      /* secondary text */
@@ -11,10 +12,13 @@
   --color-hema: #4b3b8f;       /* hematoxylin: primary actions */
   --color-eosin: #c8235f;      /* eosin: malignant */
   --color-benign: #23786a;     /* benign */
+  --color-caution: #9a5b00;    /* soft warnings (out-of-range values) */
 }
 
 html { background: var(--color-slide); color: var(--color-ink); }
-body { font-feature-settings: "tnum" 1; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.animate-rise { animation: rise 0.35s ease-out both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

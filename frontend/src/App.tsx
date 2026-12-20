@@ -1,75 +1,59 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ValidationError, type ModelInfo, type Patient, type Prediction } from "./api";
-import { ALL_FEATURES } from "./features";
 import { MeasurementsForm } from "./components/MeasurementsForm";
+import { ModelCard } from "./components/ModelCard";
+import { PasteDialog } from "./components/PasteDialog";
 import { ResultPanel } from "./components/ResultPanel";
+import { validate } from "./measurements";
 
 const toStrings = (p: Patient) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, String(v)]));
+const AUTO_UPDATE_DELAY_MS = 450;
 
 export default function App() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [result, setResult] = useState<Prediction | null>(null);
+  const [resultPatient, setResultPatient] = useState<Patient | null>(null);
   const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [autoUpdate, setAutoUpdate] = useState(true);
+  const [pasteOpen, setPasteOpen] = useState(false);
   const [info, setInfo] = useState<ModelInfo | null>(null);
   const [examples, setExamples] = useState<Record<"malignant" | "benign", Patient> | null>(null);
+
+  const requestId = useRef(0);
+  const resultRef = useRef<HTMLElement>(null);
+  const edited = useRef(false);
 
   useEffect(() => {
     api.modelInfo().then(setInfo).catch(() => {});
     api.examples().then(setExamples).catch((e: Error) => setGeneralError(e.message));
   }, []);
 
-  function update(feature: string, value: string) {
-    setValues((v) => ({ ...v, [feature]: value }));
-    setErrors(({ [feature]: _removed, ...rest }) => rest);
-    if (result) setStale(true);
-  }
-
-  function load(kind: "malignant" | "benign") {
-    if (!examples) return;
-    setValues(toStrings(examples[kind]));
-    setErrors({});
-    setGeneralError(null);
-    setResult(null);
-    setStale(false);
-  }
-
-  function clear() {
-    setValues({});
-    setErrors({});
-    setGeneralError(null);
-    setResult(null);
-    setStale(false);
-  }
-
-  async function predict(e: React.FormEvent) {
-    e.preventDefault();
-    setGeneralError(null);
-
-    // Check in the browser first: quick feedback without a round trip.
-    const local: Record<string, string> = {};
-    const patient: Patient = {};
-    for (const f of ALL_FEATURES) {
-      const raw = values[f]?.trim() ?? "";
-      if (raw === "") local[f] = "Required";
-      else if (!Number.isFinite(Number(raw))) local[f] = "Enter a number";
-      else patient[f] = Number(raw);
-    }
+  /** Validates in the browser, then asks the API. Ignores responses that arrive after a newer request. */
+  const runPredict = useCallback(async (current: Record<string, string>, manual: boolean) => {
+    const { errors: local, patient } = validate(current);
     if (Object.keys(local).length) {
       setErrors(local);
-      setGeneralError(`${Object.keys(local).length} measurements need attention. Tabs with problems are marked.`);
+      if (manual) setGeneralError(`${Object.keys(local).length} measurements need attention. Tabs with problems are marked.`);
       return;
     }
-
-    // The API still validates everything (never trust the client).
+    setErrors({});
+    setGeneralError(null);
+    const id = ++requestId.current;
     setLoading(true);
     try {
-      setResult(await api.predict(patient));
+      const prediction = await api.predict(patient);
+      if (id !== requestId.current) return;
+      setResult(prediction);
+      setResultPatient(patient);
       setStale(false);
-      setErrors({});
+      if (manual && window.matchMedia?.("(max-width: 1023px)").matches) {
+        requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      }
     } catch (err) {
+      if (id !== requestId.current) return;
       if (err instanceof ValidationError) {
         setErrors(err.fieldErrors);
         setGeneralError(err.general.join(" ") || "Some measurements were rejected. Check the marked fields.");
@@ -77,11 +61,48 @@ export default function App() {
         setGeneralError((err as Error).message);
       }
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
+  }, []);
+
+  // What-if mode: once there is a result, edits re-predict automatically after a short pause.
+  useEffect(() => {
+    if (!edited.current || !result || !autoUpdate) return;
+    const t = setTimeout(() => runPredict(values, false), AUTO_UPDATE_DELAY_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to edits, not to the result itself
+  }, [values, autoUpdate]);
+
+  function update(feature: string, value: string) {
+    edited.current = true;
+    setValues((v) => ({ ...v, [feature]: value }));
+    setErrors(({ [feature]: _removed, ...rest }) => rest);
+    if (result) setStale(true);
+  }
+
+  function replaceAll(next: Record<string, string>, predictNow: boolean) {
+    edited.current = false;
+    requestId.current++;
+    setValues(next);
+    setErrors({});
+    setGeneralError(null);
+    setResult(null);
+    setResultPatient(null);
+    setStale(false);
+    setLoading(false);
+    if (predictNow) runPredict(next, true);
+  }
+
+  const load = (kind: "malignant" | "benign") => examples && replaceAll(toStrings(examples[kind]), true);
+  const clear = () => replaceAll({}, false);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    runPredict(values, true);
   }
 
   const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
+  const filled = Object.values(values).filter((v) => v.trim() !== "").length;
 
   return (
     <div className="mx-auto max-w-6xl px-5 pb-16 pt-10 sm:px-8">
@@ -95,8 +116,8 @@ export default function App() {
             OncoScan
           </h1>
           <p className="mt-3 text-[17px] leading-relaxed text-muted">
-            Enter the cell-nucleus measurements from a breast biopsy to estimate whether the mass is
-            malignant or benign, and see which measurements drove the result.
+            Enter the cell-nucleus measurements from a breast biopsy to estimate whether the mass is malignant or
+            benign, and see which measurements drove the result.
           </p>
         </div>
         {info && (
@@ -118,9 +139,9 @@ export default function App() {
       </header>
 
       <main className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_420px]">
-        <form onSubmit={predict} noValidate className="min-w-0">
+        <form onSubmit={submit} noValidate className="min-w-0">
           <div className="mb-5 flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-sm text-muted">Try a real patient:</span>
+            <span className="mr-1 w-full text-sm text-muted sm:w-auto">Try a real patient:</span>
             <button type="button" onClick={() => load("malignant")} disabled={!examples}
               className="rounded-md border border-rule bg-white px-3 py-1.5 text-sm font-medium hover:border-eosin hover:text-eosin focus-visible:outline-2 focus-visible:outline-hema disabled:opacity-40">
               Malignant sample
@@ -128,6 +149,10 @@ export default function App() {
             <button type="button" onClick={() => load("benign")} disabled={!examples}
               className="rounded-md border border-rule bg-white px-3 py-1.5 text-sm font-medium hover:border-benign hover:text-benign focus-visible:outline-2 focus-visible:outline-hema disabled:opacity-40">
               Benign sample
+            </button>
+            <button type="button" onClick={() => setPasteOpen(true)}
+              className="rounded-md border border-rule bg-white px-3 py-1.5 text-sm font-medium hover:border-hema hover:text-hema focus-visible:outline-2 focus-visible:outline-hema">
+              Paste values
             </button>
             <button type="button" onClick={clear}
               className="ml-auto px-2 py-1.5 text-sm text-muted underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-hema">
@@ -143,21 +168,33 @@ export default function App() {
             </p>
           )}
 
-          <button type="submit" disabled={loading}
-            className="mt-5 w-full rounded-md bg-hema px-5 py-3 text-[15px] font-semibold text-white hover:bg-hema/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hema disabled:opacity-60 sm:w-auto">
-            {loading ? "Predicting…" : "Predict"}
-          </button>
+          <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center">
+            <button type="submit" disabled={loading}
+              className="w-full rounded-md bg-hema px-6 py-3 text-[15px] font-semibold text-white hover:bg-hema/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hema disabled:opacity-60 sm:w-auto">
+              {loading ? "Predicting…" : "Predict"}
+            </button>
+            <span className="text-sm text-muted">{filled}/30 measurements</span>
+            <label className="flex items-center gap-2 text-sm text-muted sm:ml-auto">
+              <input type="checkbox" checked={autoUpdate} onChange={(e) => setAutoUpdate(e.target.checked)}
+                className="size-4 accent-hema" />
+              Update the prediction as I edit
+            </label>
+          </div>
         </form>
 
-        <section aria-label="Result" className="lg:sticky lg:top-6">
-          <ResultPanel result={result} stale={stale} />
+        <section ref={resultRef} aria-label="Result" className="scroll-mt-4 space-y-6 lg:sticky lg:top-6">
+          <ResultPanel result={result} patient={resultPatient} stale={stale} updating={loading && !!result} autoUpdate={autoUpdate} />
         </section>
       </main>
+
+      {info && <div className="mt-10 max-w-2xl"><ModelCard info={info} /></div>}
 
       <footer className="mt-14 border-t border-rule pt-6 text-xs leading-relaxed text-muted">
         Educational project trained on the Wisconsin Diagnostic Breast Cancer dataset (569 patients). Not a medical
         device and not for diagnosis. API documentation: <a className="underline" href="/docs">/docs</a>
       </footer>
+
+      <PasteDialog open={pasteOpen} onClose={() => setPasteOpen(false)} onApply={(v) => replaceAll(v, true)} />
     </div>
   );
 }
