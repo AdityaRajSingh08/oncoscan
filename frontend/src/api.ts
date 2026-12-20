@@ -19,7 +19,12 @@ export interface Prediction {
 export interface ModelInfo {
   model: string;
   threshold: number;
-  test_metrics: { roc_auc: number; precision: number; recall: number };
+  test_metrics: {
+    roc_auc: number;
+    precision: number;
+    recall: number;
+    confusion_matrix?: { tn: number; fp: number; fn: number; tp: number };
+  };
 }
 
 /** FastAPI's 422 body: { detail: [{ loc: ["body", "mean_radius"], msg: "..." }] } */
